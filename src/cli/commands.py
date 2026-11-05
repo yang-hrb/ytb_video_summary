@@ -26,6 +26,8 @@ class CommandHandler:
 
     def __init__(self, args):
         self.args = args
+        self.playlist_results = None
+        self.playlist_url = None
 
     @property
     def _force(self) -> bool:
@@ -229,7 +231,8 @@ class CommandHandler:
     def _handle_playlist(self) -> None:
         from src.main import process_playlist
         logger.info("YouTube playlist mode")
-        process_playlist(
+        self.playlist_url = self.args.list
+        self.playlist_results = process_playlist(
             self.args.list,
             cookies_file=self.args.cookies,
             cookies_from_browser=self.args.cookies_from_browser,
@@ -260,7 +263,8 @@ class CommandHandler:
 
         if is_playlist_url(self.args.url):
             logger.info("Detected YouTube playlist")
-            process_playlist(
+            self.playlist_url = self.args.url
+            self.playlist_results = process_playlist(
                 self.args.url,
                 cookies_file=self.args.cookies,
                 cookies_from_browser=self.args.cookies_from_browser,
@@ -303,7 +307,10 @@ class CommandHandler:
                 logger.info("")
                 logger.info("=" * 60)
                 logger.info("[Final] Generating and uploading daily digest...")
-                generate_daily_summary(upload=True)
+                generate_daily_summary(
+                    upload=True, playlist_results=self.playlist_results,
+                    playlist_url=self.playlist_url,
+                )
             except Exception as e:
                 logger.warning(f"Failed to generate daily digest: {e}")
 

@@ -83,6 +83,7 @@ def process_playlist_batch(
                 browser=browser,
                 keep_audio=keep_audio,
             )
+            result["url"] = url
             results.append(result)
         except Exception as e:
             logger.error("Video [%d] failed: %s", idx, e)

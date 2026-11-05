@@ -107,7 +107,7 @@ class TestDigest(unittest.TestCase):
         reused = self.db.execute("SELECT * FROM videos WHERE video_id = 'reuse1'")
         out = generate_daily_summary(target_date='20260905', upload=False,
                                      run_results={'new': new, 'reused': reused}, db=self.db)
-        self.assertTrue(out.endswith('2026-09-05.md'))
+        self.assertRegex(out, r'2026-09-05_\d{2}-\d{2}\.md$')
         body = self._read(out)
         for section in ('## 🔴 Failures', '## New Reports', '## Reused References',
                         '## Unprocessed'):
@@ -129,7 +129,7 @@ class TestDigest(unittest.TestCase):
         new = self.db.execute("SELECT * FROM videos WHERE video_id = 'new1'")
         out = generate_daily_summary(target_date='20260905', upload=False,
                                      run_results={'new': new, 'reused': []}, db=self.db)
-        self.assertIn('2026-09-05.md', out)
+        self.assertIn('2026-09-05_', out)
         self.assertNotIn('2026-09-06', out)
         body = self._read(out)
         self.assertIn('# Daily Summary for 2026-09-05', body)
@@ -143,6 +143,37 @@ class TestDigest(unittest.TestCase):
         self.assertIn('New Video', body)
         self.assertIn('bad1', body)  # red zone from DB regardless of date
         self.assertIn('todo1', body)  # pending from DB
+
+    def test_playlist_counts_cross_day_reuse_and_first_failure(self):
+        self._seed()
+        self.db.execute("UPDATE videos SET updated_at = '2026-11-04 23:59:00'")
+        mark_video_failed(self.db, 'once', 'https://youtube.com/watch?v=once', 'command denied | retry\nlater')
+        out = generate_daily_summary(
+            target_date='20261105', upload=False, db=self.db,
+            playlist_url='https://youtube.com/playlist?list=test',
+            playlist_results=[
+                {'url': 'http://x/new1'},
+                {'url': 'http://x/reuse1', 'reused': True},
+                {'url': 'https://youtube.com/watch?v=once', 'error': 'command denied | retry\nlater'},
+            ])
+        body = self._read(out)
+        self.assertRegex(body, r'Generated at: \d{4}-\d{2}-\d{2} \d{2}:\d{2}')
+        for text in ('Playlist Total Videos: 3', 'Attempted This Run (excluding reused): 2',
+                     'Successfully Available (new + reused): 2', 'New Reports: 1',
+                     'Reused References: 1', 'Failed: 1', '1h 1m 1s',
+                     '| once | https://youtube.com/watch?v=once | 1 | command denied retry later |'):
+            self.assertIn(text, body)
+        self.assertNotIn('http://x/bad1', body)
+
+    def test_repeated_generation_preserves_both_reports(self):
+        self._seed()
+        first = generate_daily_summary(target_date='20261105', upload=False, db=self.db)
+        first_body = Path(first).read_text(encoding='utf-8')
+        second = generate_daily_summary(target_date='20261105', upload=False, db=self.db)
+        self.assertNotEqual(first, second)
+        self.assertEqual(Path(first).read_text(encoding='utf-8'), first_body)
+        self.assertTrue(Path(second).is_file())
+        self.assertRegex(Path(first).name, r'2026-11-05_\d{2}-\d{2}\.md$')
 
     def test_all_empty_returns_none(self):
         out = generate_daily_summary(target_date='20200101', upload=False, db=self.db)
